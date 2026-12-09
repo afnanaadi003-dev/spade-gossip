@@ -1,0 +1,2036 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SpaDe — Gossip, Buzz & Ongoing Scandal Threads</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Newsreader:ital,opsz,wght@0,6..72,600;0,6..72,700;1,6..72,600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            serif: ['Newsreader', 'Georgia', 'serif'],
+          },
+          colors: {
+            spade: {
+              bg: '#0b0c10',
+              surface: '#12141c',
+              elevated: '#181b26',
+              border: '#242938',
+              accent: '#e11d48',
+              accentSoft: 'rgba(225, 29, 72, 0.14)',
+              diamond: '#38bdf8',
+              diamondSoft: 'rgba(56, 189, 248, 0.14)',
+              clubs: '#34d399',
+              clubsSoft: 'rgba(52, 211, 153, 0.14)',
+              gold: '#f59e0b',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    /* Custom scrollbar & subtle card suit styling */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0b0c10;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #272d3f;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #3b445e;
+    }
+
+    body {
+      background-color: #0b0c10;
+      color: #f3f4f6;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      overflow-x: hidden;
+    }
+
+    .suit-pop {
+      transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+    .suit-pop:active {
+      transform: scale(0.88);
+    }
+
+    .glass-header {
+      background: rgba(11, 12, 16, 0.82);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-spade-bg text-gray-100 antialiased selection:bg-rose-500/30 selection:text-rose-200">
+  <!-- Main Application Mount -->
+  <div id="app" class="min-h-screen"></div>
+
+  <!-- Toast Notification Banner (No alert() used anywhere) -->
+  <div id="toast-container" class="fixed bottom-20 lg:bottom-6 right-4 z-50 flex flex-col gap-2 pointer-events-none max-w-sm w-full px-2 sm:px-0"></div>
+
+  <script>
+    // =========================================================================
+    // 1. CONSTANTS & STORAGE KEYS
+    // =========================================================================
+    const STORAGE_KEY = 'spade_gossip_state_v1';
+
+    const AVATAR_PRESETS = [
+      { id: 'spade7', label: '♠ #7', bg: 'from-rose-600 via-red-600 to-amber-600', text: '♠7' },
+      { id: 'velvet', label: '♦ V', bg: 'from-sky-500 via-blue-600 to-indigo-700', text: '♦V' },
+      { id: 'clover', label: '♣ C', bg: 'from-emerald-500 via-teal-600 to-cyan-700', text: '♣C' },
+      { id: 'heart', label: '♥ H', bg: 'from-pink-500 via-rose-500 to-purple-600', text: '♥H' },
+      { id: 'noir', label: '♠ N', bg: 'from-zinc-700 via-neutral-800 to-stone-900', text: '♠N' },
+      { id: 'gold', label: '♦ G', bg: 'from-amber-400 via-orange-500 to-rose-600', text: '♦G' },
+    ];
+
+    const SEED_ACCOUNTS = {
+      account7: {
+        id: 'account7',
+        name: 'Account 7',
+        handle: 'account7',
+        bio: 'The shadowy source everyone whispers about. Mention @account7 or "account 7" if you dare—every rumor has a sequel.',
+        badge: 'Central Mystery',
+        avatarId: 'spade7',
+        isSeeded: true,
+        createdAt: '2026-01-07T07:07:00.000Z',
+      },
+      velvettea: {
+        id: 'velvettea',
+        name: 'Velvet Tea',
+        handle: 'velvettea',
+        bio: 'Pouring piping hot backstage receipts, gala seating drama, and late-night DM leaks since day one.',
+        badge: 'Insider',
+        avatarId: 'velvet',
+        isSeeded: true,
+        createdAt: '2026-02-11T12:00:00.000Z',
+      },
+      cloverwire: {
+        id: 'cloverwire',
+        name: 'Clover Wire',
+        handle: 'cloverwire',
+        bio: 'Tracking alliances, sudden unfollows, and who actually booked the penthouse suite.',
+        badge: 'Scandal Scout',
+        avatarId: 'clover',
+        isSeeded: true,
+        createdAt: '2026-03-04T15:30:00.000Z',
+      },
+      heartbreakclub: {
+        id: 'heartbreakclub',
+        name: 'AfterHours',
+        handle: 'afterhours',
+        bio: 'Overheard at the rooftop bar after midnight. Never names names until the thread reaches 10 replies.',
+        badge: 'Night Owl',
+        avatarId: 'heart',
+        isSeeded: true,
+        createdAt: '2026-04-19T22:15:00.000Z',
+      }
+    };
+
+    /**
+     * Helper to build nested replies cleanly with unique IDs.
+     * Each reply can itself have a `replies` array so gossip threads continue endlessly.
+     */
+    function createInitialPosts() {
+      const now = Date.now();
+      return [
+        {
+          id: 'post-101',
+          authorId: 'velvettea',
+          content: 'Okay so nobody is talking about why @account7 left the Velvet Gala ten minutes before the toast—right after someone mentioned "account 7" to the host. Who tipped them off?!',
+          tag: 'Gala Fallout',
+          createdAt: now - 1000 * 60 * 48,
+          reactions: {
+            heart: 42,
+            diamond: 29,
+            clubs: 18,
+          },
+          replies: [
+            {
+              id: 'rep-101-1',
+              authorId: 'cloverwire',
+              content: 'I saw the valet pull up the black sedan at 9:52 PM sharp. @account7 did not even wait for their coat!',
+              createdAt: now - 1000 * 60 * 39,
+              reactions: { heart: 19, diamond: 14, clubs: 8 },
+              replies: [
+                {
+                  id: 'rep-101-1a',
+                  authorId: 'afterhours',
+                  content: 'Wait—that matches what the bartender said! Someone slipped a note asking if account 7 was in the building.',
+                  createdAt: now - 1000 * 60 * 31,
+                  reactions: { heart: 12, diamond: 17, clubs: 5 },
+                  replies: [
+                    {
+                      id: 'rep-101-1a-i',
+                      authorId: 'account7',
+                      content: 'A coat is replaceable, @afterhours. A bad seating chart is not. Keep guessing.',
+                      createdAt: now - 1000 * 60 * 22,
+                      reactions: { heart: 54, diamond: 38, clubs: 27 },
+                      replies: [
+                        {
+                          id: 'rep-101-1a-i-1',
+                          authorId: 'velvettea',
+                          content: 'HE SPOKE!! @account7 actually replied in the thread and made it twice as cryptic!!',
+                          createdAt: now - 1000 * 60 * 14,
+                          reactions: { heart: 31, diamond: 22, clubs: 11 },
+                          replies: []
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              id: 'rep-101-2',
+              authorId: 'afterhours',
+              content: 'Plot twist: half the room thought THEY were account 7 until the lights dimmed.',
+              createdAt: now - 1000 * 60 * 26,
+              reactions: { heart: 15, diamond: 9, clubs: 12 },
+              replies: []
+            }
+          ]
+        },
+        {
+          id: 'post-102',
+          authorId: 'cloverwire',
+          content: 'Two rival founders just unfollowed the exact same PR strategist at 2:00 AM, and both captions had a subtle nod to account 7. Coincidence or coordinated pivot?',
+          tag: 'Boardroom Tea',
+          createdAt: now - 1000 * 60 * 115,
+          reactions: {
+            heart: 27,
+            diamond: 34,
+            clubs: 21,
+          },
+          replies: [
+            {
+              id: 'rep-102-1',
+              authorId: 'velvettea',
+              content: 'Definitely not a coincidence. The retainer invoice was due yesterday and @account7 supposedly has the receipts.',
+              createdAt: now - 1000 * 60 * 94,
+              reactions: { heart: 14, diamond: 20, clubs: 9 },
+              replies: [
+                {
+                  id: 'rep-102-1a',
+                  authorId: 'cloverwire',
+                  content: 'Say more!! Did the strategist take the call or ghost the group chat?',
+                  createdAt: now - 1000 * 60 * 70,
+                  reactions: { heart: 9, diamond: 11, clubs: 6 },
+                  replies: []
+                }
+              ]
+            }
+          ]
+        },
+        {
+          id: 'post-103',
+          authorId: 'account7',
+          content: 'Funny how everyone wants to know who started the rumor, nobody asks who benefited when the spotlight shifted. Drop your theories below—this thread stays open.',
+          tag: 'Direct Dispatch',
+          createdAt: now - 1000 * 60 * 210,
+          reactions: {
+            heart: 68,
+            diamond: 45,
+            clubs: 39,
+          },
+          replies: [
+            {
+              id: 'rep-103-1',
+              authorId: 'afterhours',
+              content: 'The midnight balcony crowd always benefits when the main stage gets messy ♣',
+              createdAt: now - 1000 * 60 * 180,
+              reactions: { heart: 22, diamond: 16, clubs: 19 },
+              replies: []
+            }
+          ]
+        }
+      ];
+    }
+
+    function createDefaultState() {
+      const defaultUser = {
+        id: 'user_spade_1',
+        name: 'Gossip Ace',
+        handle: 'gossipace',
+        bio: 'Here for the ongoing drama, endless reply chains, and every time @account7 shows up.',
+        badge: 'Member',
+        avatarId: 'gold',
+        isSeeded: false,
+        createdAt: new Date().toISOString(),
+      };
+
+      return {
+        accounts: {
+          ...SEED_ACCOUNTS,
+          [defaultUser.id]: defaultUser,
+        },
+        activeAccountId: defaultUser.id,
+        posts: createInitialPosts(),
+        // Track user toggles per item ID: { [itemId]: { heart: bool, diamond: bool, clubs: bool } }
+        userReactions: {},
+        activeNav: 'feed', // 'feed' | 'mentions' | 'profile'
+        feedFilter: 'all', // 'all' | 'account7' | 'trending'
+        activeThreadPostId: null, // opens thread drawer/view for this post ID
+        mentionFilterHandle: null, // optional specific handle filter
+      };
+    }
+
+    // =========================================================================
+    // 2. STATE MANAGEMENT & PERSISTENCE
+    // =========================================================================
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) {
+          const initial = createDefaultState();
+          saveState(initial);
+          return initial;
+        }
+        const parsed = JSON.parse(raw);
+        const fallback = createDefaultState();
+        return {
+          ...fallback,
+          ...parsed,
+          accounts: {
+            ...SEED_ACCOUNTS,
+            ...(parsed.accounts || {}),
+          },
+          posts: Array.isArray(parsed.posts) ? parsed.posts : fallback.posts,
+          userReactions: parsed.userReactions || {},
+        };
+      } catch (err) {
+        console.error('Failed to load SpaDe state:', err);
+        return createDefaultState();
+      }
+    }
+
+    function saveState(stateToSave = state) {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(stateToSave));
+      } catch (err) {
+        console.error('Failed to save SpaDe state:', err);
+        showToast('Could not save to browser storage.', 'error');
+      }
+    }
+
+    let state = loadState();
+
+    // UI transient state (not persisted)
+    let uiState = {
+      profileModalOpen: false,
+      profileModalMode: 'edit', // 'edit' | 'create'
+      composerText: '',
+      composerTag: 'Hot Rumor',
+      replyDrafts: {}, // { [targetId]: string }
+      openReplyBoxIds: {}, // { [targetId]: boolean }
+    };
+
+    // =========================================================================
+    // 3. UTILITIES: TIME, MENTIONS, TREE TRAVERSAL, TOASTS
+    // =========================================================================
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      if (!container) return;
+
+      const colors = {
+        info: 'border-spade-border bg-spade-elevated text-gray-100',
+        success: 'border-emerald-500/40 bg-emerald-950/90 text-emerald-100',
+        error: 'border-rose-500/40 bg-rose-950/90 text-rose-100',
+        spade: 'border-rose-500/40 bg-spade-surface/95 text-rose-100',
+      };
+
+      const toast = document.createElement('div');
+      toast.className = `pointer-events-auto border rounded-2xl px-4 py-3 text-sm font-medium shadow-2xl flex items-center gap-2.5 transition-all duration-200 ${colors[type] || colors.info}`;
+      toast.innerHTML = `
+        <span class="text-rose-400 font-bold">♠</span>
+        <span class="flex-1">${escapeHtml(message)}</span>
+      `;
+      container.appendChild(toast);
+
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateY(8px)';
+        setTimeout(() => toast.remove(), 220);
+      }, 2800);
+    }
+
+    function escapeHtml(str) {
+      if (!str) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function formatRelativeTime(timestamp) {
+      const diffSec = Math.max(1, Math.floor((Date.now() - Number(timestamp || Date.now())) / 1000));
+      if (diffSec < 60) return `${diffSec}s`;
+      const diffMin = Math.floor(diffSec / 60);
+      if (diffMin < 60) return `${diffMin}m`;
+      const diffHr = Math.floor(diffMin / 60);
+      if (diffHr < 24) return `${diffHr}h`;
+      const diffDays = Math.floor(diffHr / 24);
+      return `${diffDays}d`;
+    }
+
+    function sanitizeHandle(raw) {
+      return String(raw || '')
+        .toLowerCase()
+        .replace(/^@+/, '')
+        .replace(/[^a-z0-9_]/g, '')
+        .slice(0, 20);
+    }
+
+    function getAvatarPreset(avatarId) {
+      return AVATAR_PRESETS.find(a => a.id === avatarId) || AVATAR_PRESETS[0];
+    }
+
+    function getAccount(accountId) {
+      return state.accounts[accountId] || {
+        id: accountId || 'unknown',
+        name: 'Mystery Source',
+        handle: sanitizeHandle(accountId) || 'anonymous',
+        bio: 'Whispering in the threads.',
+        badge: 'Source',
+        avatarId: 'noir',
+      };
+    }
+
+    function getActiveAccount() {
+      return getAccount(state.activeAccountId);
+    }
+
+    function renderAvatar(account, sizeClass = 'w-10 h-10 text-sm') {
+      const preset = getAvatarPreset(account?.avatarId);
+      return `
+        <div class="${sizeClass} rounded-2xl bg-gradient-to-br ${preset.bg} flex items-center justify-center font-extrabold text-white shadow-inner shrink-0 select-none border border-white/10" aria-hidden="true">
+          ${escapeHtml(preset.text)}
+        </div>
+      `;
+    }
+
+    /**
+     * Formats post/reply content so @mentions (such as @account7 or any @handle)
+     * become interactive pill links. Also subtly highlights "account 7" phrases.
+     */
+    function formatRichContent(text) {
+      const escaped = escapeHtml(text);
+
+      // Highlight @handle mentions
+      const withHandles = escaped.replace(/(^|\s)(@[a-zA-Z0-9_]+)/g, (match, lead, handleToken) => {
+        const cleanHandle = handleToken.slice(1).toLowerCase();
+        const isAcc7 = cleanHandle === 'account7';
+        const pillClasses = isAcc7
+          ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40 hover:bg-rose-500/30 font-semibold'
+          : 'bg-sky-500/15 text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 font-medium';
+        return `${lead}<button type="button" data-mention-handle="${escapeHtml(cleanHandle)}" class="mention-pill inline-flex items-center px-1.5 py-0.5 rounded-lg text-xs transition cursor-pointer ${pillClasses}">${escapeHtml(handleToken)}</button>`;
+      });
+
+      // Also highlight standalone "account 7" (case-insensitive) as an interactive Account 7 trigger
+      return withHandles.replace(/\b(account\s*7)\b/gi, (phrase) => {
+        return `<button type="button" data-mention-handle="account7" class="mention-pill inline-flex items-center px-1.5 py-0.5 rounded-lg text-xs bg-amber-500/15 text-amber-300 border border-amber-500/35 hover:bg-amber-500/25 font-semibold transition cursor-pointer">${escapeHtml(phrase)}</button>`;
+      });
+    }
+
+    function mentionsHandleOrAccount7(text, targetHandle) {
+      if (!text) return false;
+      const lower = String(text).toLowerCase();
+      const clean = sanitizeHandle(targetHandle);
+      if (!clean) return false;
+      const handleRegex = new RegExp(`(^|[^a-z0-9_])@${clean}(?=$|[^a-z0-9_])`, 'i');
+      if (handleRegex.test(lower)) return true;
+      if (clean === 'account7' && /\baccount\s*7\b/i.test(lower)) return true;
+      return false;
+    }
+
+    /**
+     * Recursively counts total replies in a nested reply tree.
+     */
+    function countRepliesRecursive(replies = []) {
+      if (!Array.isArray(replies) || replies.length === 0) return 0;
+      let total = replies.length;
+      for (const r of replies) {
+        total += countRepliesRecursive(r.replies);
+      }
+      return total;
+    }
+
+    /**
+     * Recursively finds a node (post or nested reply) by ID and executes a mutator.
+     */
+    function mutateNodeById(nodes, targetId, mutatorFn) {
+      for (let i = 0; i < nodes.length; i++) {
+        const node = nodes[i];
+        if (node.id === targetId) {
+          mutatorFn(node, nodes, i);
+          return true;
+        }
+        if (Array.isArray(node.replies) && node.replies.length > 0) {
+          if (mutateNodeById(node.replies, targetId, mutatorFn)) {
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    function findPostById(postId) {
+      return state.posts.find(p => p.id === postId) || null;
+    }
+
+    function getTotalReactions(item) {
+      const r = item?.reactions || { heart: 0, diamond: 0, clubs: 0 };
+      return (r.heart || 0) + (r.diamond || 0) + (r.clubs || 0);
+    }
+
+    /**
+     * Collects all posts and nested replies that mention a given handle (defaults to active account or account7).
+     */
+    function collectMentionItems(focusHandle) {
+      const results = [];
+
+      function scanReplies(replies, rootPost, trail) {
+        if (!Array.isArray(replies)) return;
+        for (const rep of replies) {
+          const nextTrail = [...trail, rep];
+          if (mentionsHandleOrAccount7(rep.content, focusHandle)) {
+            results.push({
+              type: 'reply',
+              item: rep,
+              rootPost,
+              trail: nextTrail,
+              createdAt: rep.createdAt,
+            });
+          }
+          scanReplies(rep.replies, rootPost, nextTrail);
+        }
+      }
+
+      for (const post of state.posts) {
+        const author = getAccount(post.authorId);
+        const matchesAuthor = sanitizeHandle(author.handle) === sanitizeHandle(focusHandle);
+        if (mentionsHandleOrAccount7(post.content, focusHandle) || (focusHandle === 'account7' && matchesAuthor)) {
+          results.push({
+            type: 'post',
+            item: post,
+            rootPost: post,
+            trail: [post],
+            createdAt: post.createdAt,
+          });
+        }
+        scanReplies(post.replies, post, [post]);
+      }
+
+      return results.sort((a, b) => b.createdAt - a.createdAt);
+    }
+
+    /**
+     * Collects all posts and replies authored by a specific account ID.
+     */
+    function collectAuthoredItems(accountId) {
+      const results = [];
+
+      function scanReplies(replies, rootPost) {
+        if (!Array.isArray(replies)) return;
+        for (const rep of replies) {
+          if (rep.authorId === accountId) {
+            results.push({
+              type: 'reply',
+              item: rep,
+              rootPost,
+              createdAt: rep.createdAt,
+            });
+          }
+          scanReplies(rep.replies, rootPost);
+        }
+      }
+
+      for (const post of state.posts) {
+        if (post.authorId === accountId) {
+          results.push({
+            type: 'post',
+            item: post,
+            rootPost: post,
+            createdAt: post.createdAt,
+          });
+        }
+        scanReplies(post.replies, post);
+      }
+
+      return results.sort((a, b) => b.createdAt - a.createdAt);
+    }
+
+    // =========================================================================
+    // 4. ACTIONS (COMPOSER, REACTIONS, NESTED REPLIES, ACCOUNTS, FILTERS)
+    // =========================================================================
+    function createPost(content, tag) {
+      try {
+        const trimmed = String(content || '').trim();
+        if (!trimmed) {
+          showToast('Write some gossip or mention @account7 before posting.', 'error');
+          return;
+        }
+        if (trimmed.length > 500) {
+          showToast('Keep posts under 500 characters.', 'error');
+          return;
+        }
+
+        const active = getActiveAccount();
+        const newPost = {
+          id: 'post-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+          authorId: active.id,
+          content: trimmed,
+          tag: tag || 'Fresh Rumor',
+          createdAt: Date.now(),
+          reactions: { heart: 1, diamond: 0, clubs: 0 },
+          replies: [],
+        };
+
+        // Mark auto-heart for author
+        state.userReactions[newPost.id] = { heart: true, diamond: false, clubs: false };
+        state.posts.unshift(newPost);
+        uiState.composerText = '';
+        saveState();
+        render();
+        showToast(`Posted to SpaDe as ${active.name} (@${active.handle})`, 'spade');
+      } catch (err) {
+        console.error(err);
+        showToast('Failed to publish post.', 'error');
+      }
+    }
+
+    function toggleReaction(itemId, suit) {
+      if (!['heart', 'diamond', 'clubs'].includes(suit)) return;
+
+      try {
+        if (!state.userReactions[itemId]) {
+          state.userReactions[itemId] = { heart: false, diamond: false, clubs: false };
+        }
+        const currentlyActive = !!state.userReactions[itemId][suit];
+        const delta = currentlyActive ? -1 : 1;
+
+        const updated = mutateNodeById(state.posts, itemId, (node) => {
+          node.reactions = node.reactions || { heart: 0, diamond: 0, clubs: 0 };
+          node.reactions[suit] = Math.max(0, (node.reactions[suit] || 0) + delta);
+        });
+
+        if (updated) {
+          state.userReactions[itemId][suit] = !currentlyActive;
+          saveState();
+          render();
+        }
+      } catch (err) {
+        console.error(err);
+        showToast('Could not update card reaction.', 'error');
+      }
+    }
+
+    /**
+     * Adds a reply either to a top-level post (`targetId === post.id`)
+     * or nested under any existing reply (`targetId === reply.id`), continuing gossip endlessly.
+     */
+    function addNestedReply(rootPostId, targetId, rawContent) {
+      try {
+        const trimmed = String(rawContent || '').trim();
+        if (!trimmed) {
+          showToast('Type a reply to keep the gossip going.', 'error');
+          return;
+        }
+        const rootPost = findPostById(rootPostId);
+        if (!rootPost) {
+          showToast('Thread not found.', 'error');
+          return;
+        }
+
+        const active = getActiveAccount();
+        const newReply = {
+          id: 'rep-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+          authorId: active.id,
+          content: trimmed,
+          createdAt: Date.now(),
+          reactions: { heart: 0, diamond: 0, clubs: 0 },
+          replies: [],
+        };
+
+        let inserted = false;
+        if (targetId === rootPost.id) {
+          rootPost.replies = rootPost.replies || [];
+          rootPost.replies.push(newReply);
+          inserted = true;
+        } else {
+          inserted = mutateNodeById(rootPost.replies || [], targetId, (parentReply) => {
+            parentReply.replies = parentReply.replies || [];
+            parentReply.replies.push(newReply);
+          });
+        }
+
+        if (!inserted) {
+          showToast('Could not attach reply to thread.', 'error');
+          return;
+        }
+
+        uiState.replyDrafts[targetId] = '';
+        if (targetId !== rootPost.id) {
+          uiState.openReplyBoxIds[targetId] = false;
+        }
+        saveState();
+        render();
+        showToast(`Reply added to thread as @${active.handle}`, 'success');
+      } catch (err) {
+        console.error(err);
+        showToast('Failed to post reply.', 'error');
+      }
+    }
+
+    function switchAccount(accountId) {
+      if (!state.accounts[accountId]) return;
+      state.activeAccountId = accountId;
+      saveState();
+      render();
+      const acc = getAccount(accountId);
+      showToast(`Switched to ${acc.name} (@${acc.handle})`, 'spade');
+    }
+
+    function saveAccountForm(mode, formData) {
+      const name = String(formData.name || '').trim();
+      const cleanHandle = sanitizeHandle(formData.handle);
+      const bio = String(formData.bio || '').trim();
+      const avatarId = formData.avatarId || 'gold';
+
+      if (!name) {
+        showToast('Display name is required.', 'error');
+        return false;
+      }
+      if (!cleanHandle || cleanHandle.length < 2) {
+        showToast('Handle must be at least 2 letters/numbers.', 'error');
+        return false;
+      }
+
+      if (mode === 'create') {
+        // Check duplicate handle
+        const exists = Object.values(state.accounts).some(
+          acc => sanitizeHandle(acc.handle) === cleanHandle
+        );
+        if (exists) {
+          showToast(`@${cleanHandle} already exists. Pick another handle.`, 'error');
+          return false;
+        }
+
+        const newId = 'user_' + cleanHandle + '_' + Date.now().toString(36);
+        state.accounts[newId] = {
+          id: newId,
+          name,
+          handle: cleanHandle,
+          bio: bio || 'Spilling rumors and replying endlessly on SpaDe.',
+          badge: 'Custom Account',
+          avatarId,
+          isSeeded: false,
+          createdAt: new Date().toISOString(),
+        };
+        state.activeAccountId = newId;
+        uiState.profileModalOpen = false;
+        saveState();
+        render();
+        showToast(`Created & switched to @${cleanHandle}!`, 'success');
+        return true;
+      } else {
+        // Edit current active account
+        const current = getActiveAccount();
+        const duplicateOther = Object.values(state.accounts).some(
+          acc => acc.id !== current.id && sanitizeHandle(acc.handle) === cleanHandle
+        );
+        if (duplicateOther) {
+          showToast(`Handle @${cleanHandle} is already taken.`, 'error');
+          return false;
+        }
+
+        state.accounts[current.id] = {
+          ...current,
+          name,
+          handle: cleanHandle,
+          bio,
+          avatarId,
+        };
+        uiState.profileModalOpen = false;
+        saveState();
+        render();
+        showToast(`Updated profile for @${cleanHandle}`, 'success');
+        return true;
+      }
+    }
+
+    function resetDemoData() {
+      state = createDefaultState();
+      uiState.composerText = '';
+      uiState.replyDrafts = {};
+      uiState.openReplyBoxIds = {};
+      saveState(state);
+      render();
+      showToast('SpaDe reset to fresh gossip threads & Account 7.', 'info');
+    }
+
+    function openMentionViewFor(handle) {
+      const clean = sanitizeHandle(handle) || 'account7';
+      state.activeNav = 'mentions';
+      state.mentionFilterHandle = clean;
+      saveState();
+      render();
+    }
+
+    // =========================================================================
+    // 5. COMPONENT RENDERERS (CARDS, NESTED THREADS, VIEWS, MODALS)
+    // =========================================================================
+    function renderSuitReactions(item) {
+      const r = item.reactions || { heart: 0, diamond: 0, clubs: 0 };
+      const activeMap = state.userReactions[item.id] || {};
+
+      const suits = [
+        {
+          key: 'heart',
+          symbol: '♥',
+          label: 'Heart',
+          count: r.heart || 0,
+          active: !!activeMap.heart,
+          activeClass: 'bg-rose-500/20 text-rose-400 border-rose-500/50 shadow-sm shadow-rose-500/10',
+          hoverClass: 'hover:bg-rose-500/10 hover:text-rose-300 hover:border-rose-500/30',
+        },
+        {
+          key: 'diamond',
+          symbol: '♦',
+          label: 'Diamond',
+          count: r.diamond || 0,
+          active: !!activeMap.diamond,
+          activeClass: 'bg-sky-500/20 text-sky-300 border-sky-500/50 shadow-sm shadow-sky-500/10',
+          hoverClass: 'hover:bg-sky-500/10 hover:text-sky-300 hover:border-sky-500/30',
+        },
+        {
+          key: 'clubs',
+          symbol: '♣',
+          label: 'Clubs',
+          count: r.clubs || 0,
+          active: !!activeMap.clubs,
+          activeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50 shadow-sm shadow-emerald-500/10',
+          hoverClass: 'hover:bg-emerald-500/10 hover:text-emerald-300 hover:border-emerald-500/30',
+        },
+      ];
+
+      return `
+        <div class="flex items-center flex-wrap gap-1.5 sm:gap-2">
+          ${suits.map(s => `
+            <button
+              type="button"
+              data-react-id="${escapeHtml(item.id)}"
+              data-react-suit="${s.key}"
+              aria-pressed="${s.active}"
+              title="${s.label} reaction"
+              class="suit-pop inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold border transition cursor-pointer ${s.active ? s.activeClass : `bg-spade-bg/70 text-gray-400 border-spade-border/80 ${s.hoverClass}`}"
+            >
+              <span class="text-sm leading-none">${s.symbol}</span>
+              <span>${s.count}</span>
+            </button>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    function renderPostCard(post, options = {}) {
+      const { compact = false, highlightHandle = null } = options;
+      const author = getAccount(post.authorId);
+      const replyCount = countRepliesRecursive(post.replies);
+      const isAcc7 = author.handle === 'account7';
+      const draftVal = uiState.replyDrafts[post.id] || '';
+
+      return `
+        <article class="bg-spade-surface/90 hover:bg-spade-surface border border-spade-border rounded-2xl p-4 sm:p-5 transition shadow-sm ${isAcc7 ? 'ring-1 ring-rose-500/20' : ''}">
+          <div class="flex items-start gap-3">
+            <button type="button" data-open-mention="${escapeHtml(author.handle)}" class="cursor-pointer focus:outline-none">
+              ${renderAvatar(author, 'w-11 h-11 text-sm')}
+            </button>
+
+            <div class="flex-1 min-w-0">
+              <!-- Author Row -->
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <div class="flex items-center gap-1.5 flex-wrap min-w-0">
+                  <span class="font-bold text-white text-sm sm:text-[15px] truncate">${escapeHtml(author.name)}</span>
+                  <button
+                    type="button"
+                    data-open-mention="${escapeHtml(author.handle)}"
+                    class="text-xs sm:text-sm font-medium ${isAcc7 ? 'text-rose-400 hover:text-rose-300' : 'text-gray-400 hover:text-gray-200'} transition cursor-pointer"
+                  >@${escapeHtml(author.handle)}</button>
+                  <span class="text-gray-600 text-xs">•</span>
+                  <span class="text-xs text-gray-500">${formatRelativeTime(post.createdAt)}</span>
+                </div>
+
+                ${post.tag ? `
+                  <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-spade-elevated text-gray-300 border border-spade-border">
+                    ${escapeHtml(post.tag)}
+                  </span>
+                ` : ''}
+              </div>
+
+              <!-- Body -->
+              <div class="mt-2 text-sm sm:text-[15px] leading-relaxed text-gray-100 break-words">
+                ${formatRichContent(post.content)}
+              </div>
+
+              ${highlightHandle && mentionsHandleOrAccount7(post.content, highlightHandle) ? `
+                <div class="mt-2 inline-flex items-center gap-1.5 text-[11px] font-medium text-rose-300 bg-rose-500/10 border border-rose-500/25 px-2.5 py-1 rounded-lg">
+                  <span>♠</span>
+                  <span>Mentions @${escapeHtml(highlightHandle)}</span>
+                </div>
+              ` : ''}
+
+              <!-- Reactions & Thread Actions -->
+              <div class="mt-3.5 pt-3 border-t border-spade-border/70 flex items-center justify-between gap-2 flex-wrap">
+                ${renderSuitReactions(post)}
+
+                <button
+                  type="button"
+                  data-open-thread="${escapeHtml(post.id)}"
+                  class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-spade-elevated hover:bg-rose-500/15 text-gray-200 hover:text-rose-300 border border-spade-border hover:border-rose-500/40 transition cursor-pointer"
+                >
+                  <span>💬</span>
+                  <span>Thread (${replyCount})</span>
+                  <span class="text-gray-500">→</span>
+                </button>
+              </div>
+
+              <!-- Quick Inline Reply Box right from feed so users can reply immediately -->
+              ${!compact ? `
+                <form data-quick-reply-post="${escapeHtml(post.id)}" class="mt-3 flex items-center gap-2">
+                  <input
+                    type="text"
+                    data-draft-key="${escapeHtml(post.id)}"
+                    value="${escapeHtml(draftVal)}"
+                    placeholder="Reply to @${escapeHtml(author.handle)} or mention @account7..."
+                    class="flex-1 min-w-0 bg-spade-bg/90 border border-spade-border focus:border-rose-500/60 focus:ring-2 focus:ring-rose-500/20 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-gray-100 placeholder-gray-500 outline-none transition"
+                  />
+                  <button
+                    type="submit"
+                    class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs sm:text-sm font-semibold shadow-sm transition cursor-pointer shrink-0"
+                  >
+                    Reply
+                  </button>
+                </form>
+              ` : ''}
+            </div>
+          </div>
+        </article>
+      `;
+    }
+
+    /**
+     * Recursively renders nested replies at any depth so users can reply
+     * again and again on any comment, keeping gossip continuing indefinitely.
+     */
+    function renderNestedReplies(replies, rootPostId, depth = 0) {
+      if (!Array.isArray(replies) || replies.length === 0) return '';
+
+      const indentClasses = depth > 0
+        ? 'ml-3 sm:ml-6 pl-3 sm:pl-4 border-l-2 border-spade-border/90'
+        : 'mt-3';
+
+      return `
+        <div class="${indentClasses} space-y-3">
+          ${replies.map(rep => {
+            const repAuthor = getAccount(rep.authorId);
+            const isReplyBoxOpen = !!uiState.openReplyBoxIds[rep.id];
+            const repDraft = uiState.replyDrafts[rep.id] || '';
+            const childCount = countRepliesRecursive(rep.replies);
+
+            return `
+              <div class="bg-spade-bg/80 border border-spade-border/80 rounded-2xl p-3.5">
+                <div class="flex items-start gap-2.5">
+                  ${renderAvatar(repAuthor, 'w-8 h-8 text-xs')}
+                  <div class="flex-1 min-w-0">
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                      <span class="font-semibold text-xs sm:text-sm text-white">${escapeHtml(repAuthor.name)}</span>
+                      <button
+                        type="button"
+                        data-open-mention="${escapeHtml(repAuthor.handle)}"
+                        class="text-xs ${repAuthor.handle === 'account7' ? 'text-rose-400 font-semibold' : 'text-gray-400 hover:text-gray-200'} cursor-pointer"
+                      >@${escapeHtml(repAuthor.handle)}</button>
+                      <span class="text-gray-600 text-xs">•</span>
+                      <span class="text-[11px] text-gray-500">${formatRelativeTime(rep.createdAt)}</span>
+                      ${depth > 0 ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-spade-elevated text-gray-400">Depth ${depth + 1}</span>` : ''}
+                    </div>
+
+                    <div class="mt-1.5 text-xs sm:text-sm leading-relaxed text-gray-200 break-words">
+                      ${formatRichContent(rep.content)}
+                    </div>
+
+                    <div class="mt-2.5 flex items-center justify-between gap-2 flex-wrap">
+                      ${renderSuitReactions(rep)}
+
+                      <button
+                        type="button"
+                        data-toggle-reply-box="${escapeHtml(rep.id)}"
+                        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-semibold bg-spade-elevated hover:bg-rose-500/15 text-gray-300 hover:text-rose-300 border border-spade-border transition cursor-pointer"
+                      >
+                        <span>↩</span>
+                        <span>Reply${childCount > 0 ? ` (${childCount})` : ''}</span>
+                      </button>
+                    </div>
+
+                    ${isReplyBoxOpen ? `
+                      <form
+                        data-nested-reply-root="${escapeHtml(rootPostId)}"
+                        data-nested-reply-target="${escapeHtml(rep.id)}"
+                        class="mt-2.5 flex items-center gap-2"
+                      >
+                        <input
+                          type="text"
+                          data-draft-key="${escapeHtml(rep.id)}"
+                          value="${escapeHtml(repDraft)}"
+                          placeholder="Continue gossip with @${escapeHtml(repAuthor.handle)} or @account7..."
+                          class="flex-1 min-w-0 bg-spade-surface border border-rose-500/40 focus:border-rose-500 rounded-xl px-3 py-1.5 text-xs sm:text-sm text-gray-100 placeholder-gray-500 outline-none"
+                        />
+                        <button
+                          type="submit"
+                          class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition cursor-pointer shrink-0"
+                        >
+                          Send
+                        </button>
+                      </form>
+                    ` : ''}
+                  </div>
+                </div>
+
+                ${renderNestedReplies(rep.replies, rootPostId, depth + 1)}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    function renderThreadModal() {
+      if (!state.activeThreadPostId) return '';
+      const post = findPostById(state.activeThreadPostId);
+      if (!post) return '';
+
+      const author = getAccount(post.authorId);
+      const totalReplies = countRepliesRecursive(post.replies);
+      const rootDraft = uiState.replyDrafts[post.id] || '';
+
+      return `
+        <div id="thread-modal-backdrop" class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div class="bg-spade-surface border border-spade-border w-full max-w-2xl max-h-[90vh] rounded-t-3xl sm:rounded-3xl flex flex-col shadow-2xl overflow-hidden">
+            <!-- Modal Header -->
+            <div class="px-5 py-4 border-b border-spade-border flex items-center justify-between bg-spade-bg/70">
+              <div class="flex items-center gap-2">
+                <span class="text-rose-500 text-lg font-black">♠</span>
+                <h2 class="font-bold text-base sm:text-lg text-white">Continuing Gossip Thread</h2>
+                <span class="text-xs px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/30 font-semibold">
+                  ${totalReplies} ${totalReplies === 1 ? 'reply' : 'replies'}
+                </span>
+              </div>
+              <button
+                type="button"
+                id="close-thread-modal"
+                class="w-9 h-9 rounded-xl bg-spade-elevated hover:bg-spade-border text-gray-300 hover:text-white flex items-center justify-center font-bold transition cursor-pointer"
+                aria-label="Close thread"
+              >
+                ✕
+              </button>
+            </div>
+
+            <!-- Scrollable Thread Body -->
+            <div class="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+              <!-- Root Post -->
+              <div class="bg-spade-elevated/70 border border-spade-border rounded-2xl p-4">
+                <div class="flex items-start gap-3">
+                  ${renderAvatar(author, 'w-11 h-11 text-sm')}
+                  <div class="flex-1 min-w-0">
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                      <span class="font-bold text-white text-sm sm:text-base">${escapeHtml(author.name)}</span>
+                      <span class="text-xs sm:text-sm text-rose-400">@${escapeHtml(author.handle)}</span>
+                      <span class="text-gray-600 text-xs">•</span>
+                      <span class="text-xs text-gray-500">${formatRelativeTime(post.createdAt)}</span>
+                    </div>
+                    <div class="mt-2 text-sm sm:text-[15px] text-gray-100 leading-relaxed break-words">
+                      ${formatRichContent(post.content)}
+                    </div>
+                    <div class="mt-3 pt-3 border-t border-spade-border/60">
+                      ${renderSuitReactions(post)}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Top-Level Reply Composer inside Thread -->
+              <form
+                data-nested-reply-root="${escapeHtml(post.id)}"
+                data-nested-reply-target="${escapeHtml(post.id)}"
+                class="bg-spade-bg border border-spade-border rounded-2xl p-3 flex flex-col sm:flex-row gap-2.5"
+              >
+                <div class="flex items-center gap-2 flex-1 min-w-0">
+                  ${renderAvatar(getActiveAccount(), 'w-8 h-8 text-xs')}
+                  <input
+                    type="text"
+                    data-draft-key="${escapeHtml(post.id)}"
+                    value="${escapeHtml(rootDraft)}"
+                    placeholder="Add to this thread... mention @account7 or reply again"
+                    class="flex-1 min-w-0 bg-transparent text-sm text-gray-100 placeholder-gray-500 outline-none py-1"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs sm:text-sm font-semibold transition cursor-pointer shrink-0"
+                >
+                  Post Reply
+                </button>
+              </form>
+
+              <!-- Endless Nested Replies -->
+              ${totalReplies === 0 ? `
+                <div class="text-center py-8 text-gray-400 text-sm">
+                  No replies yet. Start the scandal chain above!
+                </div>
+              ` : renderNestedReplies(post.replies, post.id, 0)}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderProfileModal() {
+      if (!uiState.profileModalOpen) return '';
+      const mode = uiState.profileModalMode;
+      const active = getActiveAccount();
+
+      const initialName = mode === 'edit' ? active.name : '';
+      const initialHandle = mode === 'edit' ? active.handle : '';
+      const initialBio = mode === 'edit' ? active.bio : '';
+      const initialAvatar = mode === 'edit' ? active.avatarId : 'spade7';
+
+      return `
+        <div id="profile-modal-backdrop" class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div class="bg-spade-surface border border-spade-border w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden">
+            <div class="px-5 py-4 border-b border-spade-border flex items-center justify-between bg-spade-bg/70">
+              <div class="flex items-center gap-2">
+                <span class="text-rose-500 font-black">♠</span>
+                <h2 class="font-bold text-base sm:text-lg text-white">
+                  ${mode === 'create' ? 'Create New SpaDe Account' : 'Edit SpaDe Profile'}
+                </h2>
+              </div>
+              <button
+                type="button"
+                id="close-profile-modal"
+                class="w-8 h-8 rounded-xl bg-spade-elevated hover:bg-spade-border text-gray-300 hover:text-white flex items-center justify-center font-bold transition cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form id="account-form" data-form-mode="${mode}" class="p-5 space-y-4">
+              <div>
+                <label class="block text-xs font-semibold uppercase tracking-wider text-gray-400 mb-1.5">
+                  Display Name
+                </label>
+                <input
+                  type="text"
+                  name="name"
+                  required
+                  maxlength="40"
+                  value="${escapeHtml(initialName)}"
+                  placeholder="e.g. Midnight Whisper or Account 9"
+                  class="w-full bg-spade-bg border border-spade-border focus:border-rose-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500 outline-none"
+                />
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold uppercase tracking-wider text-gray-400 mb-1.5">
+                  @Handle (for mentions like @account7)
+                </label>
+                <div class="flex items-center bg-spade-bg border border-spade-border focus-within:border-rose-500 rounded-xl px-3.5 py-2.5">
+                  <span class="text-rose-400 font-bold text-sm mr-1">@</span>
+                  <input
+                    type="text"
+                    name="handle"
+                    required
+                    maxlength="20"
+                    value="${escapeHtml(initialHandle)}"
+                    placeholder="yourhandle"
+                    class="flex-1 bg-transparent text-sm text-white placeholder-gray-500 outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold uppercase tracking-wider text-gray-400 mb-1.5">
+                  Bio
+                </label>
+                <textarea
+                  name="bio"
+                  rows="3"
+                  maxlength="180"
+                  placeholder="What kind of gossip or scandal threads do you stir up?"
+                  class="w-full bg-spade-bg border border-spade-border focus:border-rose-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500 outline-none resize-none"
+                >${escapeHtml(initialBio)}</textarea>
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold uppercase tracking-wider text-gray-400 mb-2">
+                  Choose Card Emblem Avatar
+                </label>
+                <div class="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                  ${AVATAR_PRESETS.map(av => `
+                    <label class="cursor-pointer group">
+                      <input
+                        type="radio"
+                        name="avatarId"
+                        value="${av.id}"
+                        ${initialAvatar === av.id ? 'checked' : ''}
+                        class="sr-only peer"
+                      />
+                      <div class="p-2 rounded-2xl border border-spade-border peer-checked:border-rose-500 peer-checked:bg-rose-500/15 bg-spade-bg flex flex-col items-center gap-1 transition">
+                        <div class="w-9 h-9 rounded-xl bg-gradient-to-br ${av.bg} flex items-center justify-center font-extrabold text-xs text-white">
+                          ${av.text}
+                        </div>
+                        <span class="text-[11px] text-gray-400 peer-checked:text-rose-300">${av.label}</span>
+                      </div>
+                    </label>
+                  `).join('')}
+                </div>
+              </div>
+
+              <div class="pt-2 flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  id="cancel-profile-modal"
+                  class="px-4 py-2.5 rounded-xl bg-spade-elevated hover:bg-spade-border text-gray-300 text-sm font-semibold transition cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  class="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-bold shadow-lg shadow-rose-600/20 transition cursor-pointer"
+                >
+                  ${mode === 'create' ? 'Create Account' : 'Save Profile'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // 6. MAIN VIEWS (NEWSFEED, MENTIONS, PROFILE) & THREE-COLUMN SHELL
+    // =========================================================================
+    function renderFeedView() {
+      const active = getActiveAccount();
+
+      let filteredPosts = [...state.posts];
+      if (state.feedFilter === 'account7') {
+        filteredPosts = filteredPosts.filter(p => {
+          const author = getAccount(p.authorId);
+          return author.handle === 'account7' || mentionsHandleOrAccount7(p.content, 'account7');
+        });
+      } else if (state.feedFilter === 'trending') {
+        filteredPosts.sort((a, b) => {
+          const scoreA = getTotalReactions(a) + countRepliesRecursive(a.replies) * 3;
+          const scoreB = getTotalReactions(b) + countRepliesRecursive(b.replies) * 3;
+          return scoreB - scoreA;
+        });
+      } else {
+        filteredPosts.sort((a, b) => b.createdAt - a.createdAt);
+      }
+
+      return `
+        <!-- Sticky Top Header -->
+        <header class="sticky top-0 z-20 glass-header border-b border-spade-border px-4 sm:px-5 py-3.5">
+          <div class="flex items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5">
+              <span class="w-8 h-8 rounded-xl bg-rose-600/20 border border-rose-500/40 text-rose-400 flex items-center justify-center font-black text-base">♠</span>
+              <div>
+                <h1 class="font-extrabold text-base sm:text-lg tracking-tight text-white leading-none">SpaDe Newsfeed</h1>
+                <p class="text-[11px] text-gray-400 mt-0.5">Live rumors, @account7 mentions & ongoing reply chains</p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              data-quick-mention="@account7 "
+              class="px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/35 transition cursor-pointer"
+            >
+              + Mention @account7
+            </button>
+          </div>
+
+          <!-- Feed Filter Tabs -->
+          <div class="mt-3 flex items-center gap-2 overflow-x-auto pb-0.5">
+            ${[
+              { id: 'all', label: 'All Gossip' },
+              { id: 'account7', label: '♠ Account 7 Buzz' },
+              { id: 'trending', label: '🔥 Hottest Threads' },
+            ].map(tab => {
+              const isActive = state.feedFilter === tab.id;
+              return `
+                <button
+                  type="button"
+                  data-feed-filter="${tab.id}"
+                  class="px-3.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer shrink-0 ${isActive ? 'bg-white text-spade-bg shadow-sm' : 'bg-spade-elevated text-gray-300 hover:text-white border border-spade-border'}"
+                >
+                  ${tab.label}
+                </button>
+              `;
+            }).join('')}
+          </div>
+        </header>
+
+        <!-- Post Composer -->
+        <section class="p-4 sm:p-5 border-b border-spade-border bg-spade-surface/50">
+          <form id="post-composer-form" class="flex items-start gap-3">
+            ${renderAvatar(active, 'w-11 h-11 text-sm')}
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center justify-between gap-2 mb-2 flex-wrap">
+                <span class="text-xs text-gray-400">
+                  Posting as <strong class="text-white">${escapeHtml(active.name)}</strong>
+                  <span class="text-rose-400 font-medium">@${escapeHtml(active.handle)}</span>
+                </span>
+                <select
+                  id="composer-tag-select"
+                  class="bg-spade-elevated border border-spade-border rounded-xl px-2.5 py-1 text-xs font-medium text-gray-200 outline-none focus:border-rose-500 cursor-pointer"
+                >
+                  ${['Hot Rumor', 'Account 7 Watch', 'Backstage Tea', 'Scandal Alert', 'Unconfirmed'].map(tag => `
+                    <option value="${escapeHtml(tag)}" ${uiState.composerTag === tag ? 'selected' : ''}>${escapeHtml(tag)}</option>
+                  `).join('')}
+                </select>
+              </div>
+
+              <textarea
+                id="composer-textarea"
+                rows="3"
+                maxlength="500"
+                placeholder="Drop a rumor, talk about what happened, or tag @account7 / account 7..."
+                class="w-full bg-spade-bg border border-spade-border focus:border-rose-500/70 focus:ring-2 focus:ring-rose-500/20 rounded-2xl p-3.5 text-sm text-white placeholder-gray-500 outline-none resize-none transition"
+              >${escapeHtml(uiState.composerText)}</textarea>
+
+              <div class="mt-2.5 flex items-center justify-between gap-2 flex-wrap">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    data-insert-token="@account7 "
+                    class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 transition cursor-pointer"
+                  >
+                    @account7
+                  </button>
+                  <button
+                    type="button"
+                    data-insert-token="account 7 "
+                    class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 transition cursor-pointer"
+                  >
+                    account 7
+                  </button>
+                  <span class="text-xs text-gray-500 ml-1">${uiState.composerText.length}/500</span>
+                </div>
+
+                <button
+                  type="submit"
+                  class="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-bold shadow-lg shadow-rose-600/20 transition cursor-pointer"
+                >
+                  Post Gossip
+                </button>
+              </div>
+            </div>
+          </form>
+        </section>
+
+        <!-- Feed Stream -->
+        <section class="p-4 sm:p-5 space-y-4">
+          ${filteredPosts.length === 0 ? `
+            <div class="bg-spade-surface border border-spade-border rounded-2xl p-8 text-center">
+              <div class="text-2xl mb-2">♠</div>
+              <h3 class="font-bold text-white text-base">No gossip matches this filter yet</h3>
+              <p class="text-xs sm:text-sm text-gray-400 mt-1">Write a new post or mention @account7 to start the buzz.</p>
+            </div>
+          ` : filteredPosts.map(post => renderPostCard(post, {
+            highlightHandle: state.feedFilter === 'account7' ? 'account7' : null
+          })).join('')}
+        </section>
+      `;
+    }
+
+    function renderMentionsView() {
+      const active = getActiveAccount();
+      const focusHandle = sanitizeHandle(state.mentionFilterHandle) || 'account7';
+      const mentionItems = collectMentionItems(focusHandle);
+
+      const quickHandles = ['account7', active.handle, 'velvettea', 'cloverwire', 'afterhours'].filter(
+        (val, idx, arr) => val && arr.indexOf(val) === idx
+      );
+
+      return `
+        <header class="sticky top-0 z-20 glass-header border-b border-spade-border px-4 sm:px-5 py-3.5">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h1 class="font-extrabold text-base sm:text-lg text-white">Mentions & Callouts</h1>
+              <p class="text-xs text-gray-400">Posts and nested replies mentioning <span class="text-rose-400 font-semibold">@${escapeHtml(focusHandle)}</span></p>
+            </div>
+            <span class="px-3 py-1 rounded-xl text-xs font-bold bg-spade-elevated border border-spade-border text-gray-200">
+              ${mentionItems.length} ${mentionItems.length === 1 ? 'hit' : 'hits'}
+            </span>
+          </div>
+
+          <!-- Handle Switcher Pills -->
+          <div class="mt-3 flex items-center gap-2 overflow-x-auto pb-0.5">
+            ${quickHandles.map(h => {
+              const selected = h === focusHandle;
+              return `
+                <button
+                  type="button"
+                  data-select-mention-handle="${escapeHtml(h)}"
+                  class="px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer shrink-0 ${selected ? 'bg-rose-600 text-white shadow-sm' : 'bg-spade-elevated text-gray-300 hover:text-white border border-spade-border'}"
+                >
+                  @${escapeHtml(h)}
+                </button>
+              `;
+            }).join('')}
+          </div>
+        </header>
+
+        <div class="p-4 sm:p-5 space-y-4">
+          ${mentionItems.length === 0 ? `
+            <div class="bg-spade-surface border border-spade-border rounded-2xl p-8 text-center">
+              <p class="text-sm font-semibold text-white">No mentions found for @${escapeHtml(focusHandle)} yet.</p>
+              <p class="text-xs text-gray-400 mt-1">Post or reply using @${escapeHtml(focusHandle)} to see it appear right here.</p>
+            </div>
+          ` : mentionItems.map(entry => {
+            const itemAuthor = getAccount(entry.item.authorId);
+            return `
+              <article class="bg-spade-surface border border-spade-border rounded-2xl p-4 space-y-3">
+                <div class="flex items-center justify-between gap-2 text-xs text-gray-400">
+                  <div class="flex items-center gap-2">
+                    ${renderAvatar(itemAuthor, 'w-8 h-8 text-xs')}
+                    <div>
+                      <span class="font-bold text-white">${escapeHtml(itemAuthor.name)}</span>
+                      <span class="text-rose-400 ml-1">@${escapeHtml(itemAuthor.handle)}</span>
+                      <span class="text-gray-500 ml-1.5">• ${formatRelativeTime(entry.createdAt)}</span>
+                    </div>
+                  </div>
+                  <span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${entry.type === 'post' ? 'bg-sky-500/15 text-sky-300 border border-sky-500/30' : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'}">
+                    ${entry.type === 'post' ? 'In Post' : 'In Reply Chain'}
+                  </span>
+                </div>
+
+                <div class="text-sm text-gray-100 leading-relaxed break-words">
+                  ${formatRichContent(entry.item.content)}
+                </div>
+
+                <div class="pt-2.5 border-t border-spade-border/70 flex items-center justify-between gap-2 flex-wrap">
+                  ${renderSuitReactions(entry.item)}
+                  <button
+                    type="button"
+                    data-open-thread="${escapeHtml(entry.rootPost.id)}"
+                    class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-spade-elevated hover:bg-rose-500/15 text-gray-200 hover:text-rose-300 border border-spade-border transition cursor-pointer"
+                  >
+                    Open Full Thread →
+                  </button>
+                </div>
+              </article>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    function renderProfileView() {
+      const active = getActiveAccount();
+      const authored = collectAuthoredItems(active.id);
+      const allAccounts = Object.values(state.accounts);
+
+      return `
+        <header class="sticky top-0 z-20 glass-header border-b border-spade-border px-4 sm:px-5 py-3.5 flex items-center justify-between">
+          <div>
+            <h1 class="font-extrabold text-base sm:text-lg text-white">Profile & Accounts</h1>
+            <p class="text-xs text-gray-400">Manage your identity or switch between SpaDe accounts</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              data-open-profile-modal="edit"
+              class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-spade-elevated hover:bg-spade-border text-white border border-spade-border transition cursor-pointer"
+            >
+              Edit Profile
+            </button>
+            <button
+              type="button"
+              data-open-profile-modal="create"
+              class="px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white transition cursor-pointer"
+            >
+              + New Account
+            </button>
+          </div>
+        </header>
+
+        <div class="p-4 sm:p-5 space-y-5">
+          <!-- Active Profile Card -->
+          <section class="bg-spade-surface border border-spade-border rounded-3xl p-5">
+            <div class="flex items-start gap-4 flex-wrap sm:flex-nowrap">
+              ${renderAvatar(active, 'w-16 h-16 text-xl')}
+              <div class="flex-1 min-w-0">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <h2 class="text-lg sm:text-xl font-extrabold text-white">${escapeHtml(active.name)}</h2>
+                  <span class="text-sm font-semibold text-rose-400">@${escapeHtml(active.handle)}</span>
+                  <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/30">
+                    Active Account
+                  </span>
+                </div>
+                <p class="mt-2 text-sm text-gray-300 leading-relaxed">${escapeHtml(active.bio)}</p>
+                <div class="mt-3 flex items-center gap-4 text-xs text-gray-400">
+                  <span><strong class="text-white">${authored.length}</strong> posts & replies</span>
+                  <span><strong class="text-white">${allAccounts.length}</strong> total accounts</span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Switch Account Directory -->
+          <section class="bg-spade-surface border border-spade-border rounded-3xl p-4 sm:p-5">
+            <h3 class="font-bold text-sm uppercase tracking-wider text-gray-400 mb-3">Switch Active Account</h3>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              ${allAccounts.map(acc => {
+                const isCurrent = acc.id === active.id;
+                return `
+                  <button
+                    type="button"
+                    data-switch-account="${escapeHtml(acc.id)}"
+                    class="w-full text-left p-3 rounded-2xl border transition flex items-center gap-3 cursor-pointer ${isCurrent ? 'bg-rose-500/15 border-rose-500/50' : 'bg-spade-bg/80 hover:bg-spade-elevated border-spade-border'}"
+                  >
+                    ${renderAvatar(acc, 'w-10 h-10 text-xs')}
+                    <div class="flex-1 min-w-0">
+                      <div class="font-bold text-sm text-white truncate">${escapeHtml(acc.name)}</div>
+                      <div class="text-xs ${acc.handle === 'account7' ? 'text-rose-400 font-semibold' : 'text-gray-400'} truncate">@${escapeHtml(acc.handle)}</div>
+                    </div>
+                    ${isCurrent ? `<span class="text-xs font-bold text-rose-400">Active</span>` : `<span class="text-xs text-gray-500">Switch</span>`}
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </section>
+
+          <!-- Authored Posts & Replies -->
+          <section class="space-y-3">
+            <h3 class="font-bold text-sm uppercase tracking-wider text-gray-400 px-1">
+              Activity by @${escapeHtml(active.handle)}
+            </h3>
+            ${authored.length === 0 ? `
+              <div class="bg-spade-surface border border-spade-border rounded-2xl p-6 text-center text-sm text-gray-400">
+                No posts or replies from @${escapeHtml(active.handle)} yet.
+              </div>
+            ` : authored.map(entry => `
+              <div class="bg-spade-surface border border-spade-border rounded-2xl p-4">
+                <div class="flex items-center justify-between text-xs text-gray-400 mb-1.5">
+                  <span class="font-semibold text-rose-300">${entry.type === 'post' ? 'Top-Level Post' : 'Nested Reply'}</span>
+                  <span>${formatRelativeTime(entry.createdAt)}</span>
+                </div>
+                <div class="text-sm text-gray-100 leading-relaxed break-words">
+                  ${formatRichContent(entry.item.content)}
+                </div>
+                <div class="mt-3 pt-2.5 border-t border-spade-border/70 flex items-center justify-between gap-2 flex-wrap">
+                  ${renderSuitReactions(entry.item)}
+                  <button
+                    type="button"
+                    data-open-thread="${escapeHtml(entry.rootPost.id)}"
+                    class="text-xs font-semibold text-rose-400 hover:text-rose-300 cursor-pointer"
+                  >
+                    View Thread →
+                  </button>
+                </div>
+              </div>
+            `).join('')}
+          </section>
+        </div>
+      `;
+    }
+
+    function renderLeftSidebar() {
+      const active = getActiveAccount();
+      const acc7Mentions = collectMentionItems('account7').length;
+
+      const navItems = [
+        { id: 'feed', label: 'Newsfeed', icon: '♠', badge: null },
+        { id: 'mentions', label: 'Mentions', icon: '@', badge: acc7Mentions },
+        { id: 'profile', label: 'Profile', icon: '♦', badge: null },
+      ];
+
+      return `
+        <aside class="hidden md:flex md:flex-col md:justify-between sticky top-0 h-screen p-4 lg:p-5 border-r border-spade-border bg-spade-bg">
+          <div class="space-y-6">
+            <!-- Brand -->
+            <div class="flex items-center gap-3 px-2">
+              <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-rose-600 to-amber-600 flex items-center justify-center text-white font-black text-xl shadow-lg shadow-rose-600/25">
+                ♠
+              </div>
+              <div>
+                <div class="font-black text-xl tracking-tight text-white leading-none">SpaDe</div>
+                <div class="text-[11px] font-medium text-rose-400 mt-1">Gossip & Scandal Feed</div>
+              </div>
+            </div>
+
+            <!-- Navigation -->
+            <nav class="space-y-1.5" aria-label="Primary Navigation">
+              ${navItems.map(item => {
+                const isActive = state.activeNav === item.id;
+                return `
+                  <button
+                    type="button"
+                    data-nav="${item.id}"
+                    class="w-full flex items-center justify-between px-3.5 py-3 rounded-2xl text-sm font-bold transition cursor-pointer ${isActive ? 'bg-rose-600/15 text-rose-300 border border-rose-500/35' : 'text-gray-300 hover:bg-spade-surface hover:text-white'}"
+                  >
+                    <span class="flex items-center gap-3">
+                      <span class="w-6 text-center text-base font-black ${isActive ? 'text-rose-400' : 'text-gray-400'}">${item.icon}</span>
+                      <span>${item.label}</span>
+                    </span>
+                    ${item.badge !== null ? `
+                      <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300">
+                        ${item.badge}
+                      </span>
+                    ` : ''}
+                  </button>
+                `;
+              }).join('')}
+            </nav>
+
+            <!-- Quick Account Switcher -->
+            <div class="bg-spade-surface border border-spade-border rounded-2xl p-3 space-y-2">
+              <div class="flex items-center justify-between px-1">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-gray-400">Accounts</span>
+                <button
+                  type="button"
+                  data-open-profile-modal="create"
+                  class="text-[11px] font-bold text-rose-400 hover:text-rose-300 cursor-pointer"
+                >
+                  + New
+                </button>
+              </div>
+              <div class="space-y-1 max-h-40 overflow-y-auto pr-0.5">
+                ${Object.values(state.accounts).map(acc => {
+                  const selected = acc.id === active.id;
+                  return `
+                    <button
+                      type="button"
+                      data-switch-account="${escapeHtml(acc.id)}"
+                      class="w-full flex items-center gap-2 px-2 py-1.5 rounded-xl text-left text-xs transition cursor-pointer ${selected ? 'bg-rose-500/20 text-white font-semibold' : 'text-gray-400 hover:bg-spade-elevated hover:text-gray-200'}"
+                    >
+                      ${renderAvatar(acc, 'w-6 h-6 text-[10px]')}
+                      <span class="truncate flex-1">@${escapeHtml(acc.handle)}</span>
+                      ${selected ? '<span class="text-rose-400 text-[10px]">●</span>' : ''}
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          </div>
+
+          <!-- Active Account Footer Pill -->
+          <button
+            type="button"
+            data-open-profile-modal="edit"
+            class="w-full flex items-center gap-3 p-2.5 rounded-2xl bg-spade-surface hover:bg-spade-elevated border border-spade-border text-left transition cursor-pointer"
+          >
+            ${renderAvatar(active, 'w-10 h-10 text-sm')}
+            <div class="flex-1 min-w-0">
+              <div class="text-sm font-bold text-white truncate">${escapeHtml(active.name)}</div>
+              <div class="text-xs text-rose-400 truncate">@${escapeHtml(active.handle)}</div>
+            </div>
+            <span class="text-xs text-gray-400">✎</span>
+          </button>
+        </aside>
+      `;
+    }
+
+    function renderRightSidebar() {
+      const acc7 = getAccount('account7');
+      const acc7MentionsCount = collectMentionItems('account7').length;
+
+      return `
+        <aside class="hidden xl:flex xl:flex-col sticky top-0 h-screen p-5 border-l border-spade-border bg-spade-bg space-y-4 overflow-y-auto">
+          <!-- Spotlight Card for Account 7 -->
+          <div class="bg-gradient-to-br from-rose-950/60 via-spade-surface to-spade-surface border border-rose-500/30 rounded-3xl p-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-extrabold uppercase tracking-wider text-rose-300">Spotlight Target</span>
+              <span class="text-xs font-bold text-rose-400">${acc7MentionsCount} mentions</span>
+            </div>
+
+            <div class="flex items-center gap-3">
+              ${renderAvatar(acc7, 'w-12 h-12 text-base')}
+              <div class="min-w-0">
+                <div class="font-extrabold text-white text-base truncate">${escapeHtml(acc7.name)}</div>
+                <div class="text-xs font-semibold text-rose-400 truncate">@${escapeHtml(acc7.handle)}</div>
+              </div>
+            </div>
+
+            <p class="text-xs text-gray-300 leading-relaxed">
+              ${escapeHtml(acc7.bio)}
+            </p>
+
+            <div class="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                data-quick-mention="@account7 "
+                class="px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold transition cursor-pointer"
+              >
+                Mention @account7
+              </button>
+              <button
+                type="button"
+                data-select-mention-handle="account7"
+                class="px-3 py-2 rounded-xl bg-spade-elevated hover:bg-spade-border text-gray-200 text-xs font-semibold border border-spade-border transition cursor-pointer"
+              >
+                See Mentions
+              </button>
+            </div>
+          </div>
+
+          <!-- Card Suits Legend -->
+          <div class="bg-spade-surface border border-spade-border rounded-3xl p-4 space-y-2.5">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-gray-400">SpaDe Card Reactions</h3>
+            <div class="space-y-2 text-xs">
+              <div class="flex items-center justify-between bg-spade-bg/70 px-3 py-2 rounded-xl border border-spade-border/70">
+                <span class="text-rose-400 font-bold">♥ Heart</span>
+                <span class="text-gray-400">Juicy & loved</span>
+              </div>
+              <div class="flex items-center justify-between bg-spade-bg/70 px-3 py-2 rounded-xl border border-spade-border/70">
+                <span class="text-sky-400 font-bold">♦ Diamond</span>
+                <span class="text-gray-400">Sharp & rare tea</span>
+              </div>
+              <div class="flex items-center justify-between bg-spade-bg/70 px-3 py-2 rounded-xl border border-spade-border/70">
+                <span class="text-emerald-400 font-bold">♣ Clubs</span>
+                <span class="text-gray-400">Clubhouse buzz</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Reset Demo Data -->
+          <div class="bg-spade-surface/70 border border-spade-border rounded-2xl p-3.5 flex items-center justify-between">
+            <div>
+              <div class="text-xs font-semibold text-gray-200">Sample Threads</div>
+              <div class="text-[11px] text-gray-500">Restore starter gossip</div>
+            </div>
+            <button
+              type="button"
+              id="reset-demo-btn"
+              class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-spade-elevated hover:bg-rose-500/20 text-gray-300 hover:text-rose-300 border border-spade-border transition cursor-pointer"
+            >
+              Reset
+            </button>
+          </div>
+        </aside>
+      `;
+    }
+
+    function renderMobileTopBar() {
+      const active = getActiveAccount();
+      return `
+        <div class="md:hidden sticky top-0 z-30 glass-header border-b border-spade-border px-4 py-2.5 flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="w-8 h-8 rounded-xl bg-gradient-to-br from-rose-600 to-amber-600 flex items-center justify-center text-white font-black text-base">♠</span>
+            <span class="font-black text-lg text-white tracking-tight">SpaDe</span>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              data-quick-mention="@account7 "
+              class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-rose-500/15 text-rose-300 border border-rose-500/30 cursor-pointer"
+            >
+              @account7
+            </button>
+            <button
+              type="button"
+              data-open-profile-modal="edit"
+              class="flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-xl bg-spade-elevated border border-spade-border cursor-pointer"
+            >
+              ${renderAvatar(active, 'w-6 h-6 text-[10px]')}
+              <span class="text-xs font-semibold text-gray-200 max-w-[84px] truncate">@${escapeHtml(active.handle)}</span>
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderMobileBottomNav() {
+      const acc7Mentions = collectMentionItems('account7').length;
+      return `
+        <nav class="md:hidden fixed bottom-0 inset-x-0 z-30 glass-header border-t border-spade-border px-2 py-1.5 flex items-center justify-around" aria-label="Mobile Navigation">
+          <button
+            type="button"
+            data-nav="feed"
+            class="flex flex-col items-center py-1.5 px-4 rounded-xl text-xs font-bold transition cursor-pointer ${state.activeNav === 'feed' ? 'text-rose-400 bg-rose-500/10' : 'text-gray-400'}"
+          >
+            <span class="text-base leading-none">♠</span>
+            <span class="mt-1">Feed</span>
+          </button>
+
+          <button
+            type="button"
+            data-nav="mentions"
+            class="flex flex-col items-center py-1.5 px-4 rounded-xl text-xs font-bold transition cursor-pointer ${state.activeNav === 'mentions' ? 'text-rose-400 bg-rose-500/10' : 'text-gray-400'}"
+          >
+            <span class="text-base leading-none">@ (${acc7Mentions})</span>
+            <span class="mt-1">Mentions</span>
+          </button>
+
+          <button
+            type="button"
+            data-nav="profile"
+            class="flex flex-col items-center py-1.5 px-4 rounded-xl text-xs font-bold transition cursor-pointer ${state.activeNav === 'profile' ? 'text-rose-400 bg-rose-500/10' : 'text-gray-400'}"
+          >
+            <span class="text-base leading-none">♦</span>
+            <span class="mt-1">Profile</span>
+          </button>
+        </nav>
+      `;
+    }
+
+    // =========================================================================
+    // 7. RENDER & EVENT DELEGATION
+    // =========================================================================
+    function render() {
+      const root = document.getElementById('app');
+      if (!root) return;
+
+      let centerContent = '';
+      if (state.activeNav === 'mentions') {
+        centerContent = renderMentionsView();
+      } else if (state.activeNav === 'profile') {
+        centerContent = renderProfileView();
+      } else {
+        centerContent = renderFeedView();
+      }
+
+      root.innerHTML = `
+        ${renderMobileTopBar()}
+
+        <div class="max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-[230px_minmax(0,1fr)] lg:grid-cols-[250px_minmax(0,1fr)] xl:grid-cols-[250px_minmax(0,640px)_320px] xl:justify-center min-h-screen pb-20 md:pb-0">
+          ${renderLeftSidebar()}
+
+          <main class="min-w-0 border-x-0 md:border-r xl:border-r border-spade-border/80 bg-spade-bg/50">
+            ${centerContent}
+          </main>
+
+          ${renderRightSidebar()}
+        </div>
+
+        ${renderMobileBottomNav()}
+        ${renderThreadModal()}
+        ${renderProfileModal()}
+      `;
+    }
+
+    // Sync input / textarea drafts without wiping cursor during typing
+    document.addEventListener('input', (e) => {
+      const target = e.target;
+      if (!target) return;
+
+      if (target.id === 'composer-textarea') {
+        uiState.composerText = target.value;
+        // Update character counter live if present
+        const counter = target.closest('form')?.querySelector('.text-gray-500');
+        if (counter && counter.textContent.includes('/500')) {
+          counter.textContent = `${target.value.length}/500`;
+        }
+      } else if (target.dataset && target.dataset.draftKey) {
+        uiState.replyDrafts[target.dataset.draftKey] = target.value;
+      }
+    });
+
+    document.addEventListener('change', (e) => {
+      const target = e.target;
+      if (target && target.id === 'composer-tag-select') {
+        uiState.composerTag = target.value;
+      }
+    });
+
+    // Form Submissions
+    document.addEventListener('submit', (e) => {
+      const form = e.target;
+      if (!form) return;
+
+      if (form.id === 'post-composer-form') {
+        e.preventDefault();
+        const textarea = form.querySelector('#composer-textarea');
+        const tagSelect = form.querySelector('#composer-tag-select');
+        const content = textarea ? textarea.value : uiState.composerText;
+        const tag = tagSelect ? tagSelect.value : uiState.composerTag;
+        createPost(content, tag);
+        return;
+      }
+
+      if (form.dataset.quickReplyPost) {
+        e.preventDefault();
+        const postId = form.dataset.quickReplyPost;
+        const input = form.querySelector('input');
+        const text = input ? input.value : (uiState.replyDrafts[postId] || '');
+        addNestedReply(postId, postId, text);
+        return;
+      }
+
+      if (form.dataset.nestedReplyRoot && form.dataset.nestedReplyTarget) {
+        e.preventDefault();
+        const rootId = form.dataset.nestedReplyRoot;
+        const targetId = form.dataset.nestedReplyTarget;
+        const input = form.querySelector('input');
+        const text = input ? input.value : (uiState.replyDrafts[targetId] || '');
+        addNestedReply(rootId, targetId, text);
+        return;
+      }
+
+      if (form.id === 'account-form') {
+        e.preventDefault();
+        const mode = form.dataset.formMode || 'edit';
+        const fd = new FormData(form);
+        saveAccountForm(mode, {
+          name: fd.get('name'),
+          handle: fd.get('handle'),
+          bio: fd.get('bio'),
+          avatarId: fd.get('avatarId'),
+        });
+      }
+    });
+
+    // Click Delegation across all interactive elements
+    document.addEventListener('click', (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) {
+        // Backdrop click for modals
+        if (e.target.id === 'thread-modal-backdrop') {
+          state.activeThreadPostId = null;
+          saveState();
+          render();
+        } else if (e.target.id === 'profile-modal-backdrop') {
+          uiState.profileModalOpen = false;
+          render();
+        }
+        return;
+      }
+
+      if (btn.dataset.nav) {
+        state.activeNav = btn.dataset.nav;
+        saveState();
+        render();
+        return;
+      }
+
+      if (btn.dataset.feedFilter) {
+        state.feedFilter = btn.dataset.feedFilter;
+        saveState();
+        render();
+        return;
+      }
+
+      if (btn.dataset.reactId && btn.dataset.reactSuit) {
+        toggleReaction(btn.dataset.reactId, btn.dataset.reactSuit);
+        return;
+      }
+
+      if (btn.dataset.openThread) {
+        state.activeThreadPostId = btn.dataset.openThread;
+        saveState();
+        render();
+        return;
+      }
+
+      if (btn.id === 'close-thread-modal') {
+        state.activeThreadPostId = null;
+        saveState();
+        render();
+        return;
+      }
+
+      if (btn.dataset.toggleReplyBox) {
+        const repId = btn.dataset.toggleReplyBox;
+        uiState.openReplyBoxIds[repId] = !uiState.openReplyBoxIds[repId];
+        render();
+        return;
+      }
+
+      if (btn.dataset.mentionHandle || btn.dataset.openMention) {
+        const handle = btn.dataset.mentionHandle || btn.dataset.openMention;
+        openMentionViewFor(handle);
+        return;
+      }
+
+      if (btn.dataset.selectMentionHandle) {
+        state.activeNav = 'mentions';
+        state.mentionFilterHandle = sanitizeHandle(btn.dataset.selectMentionHandle);
+        saveState();
+        render();
+        return;
+      }
+
+      if (btn.dataset.switchAccount) {
+        switchAccount(btn.dataset.switchAccount);
+        return;
+      }
+
+      if (btn.dataset.openProfileModal) {
+        uiState.profileModalMode = btn.dataset.openProfileModal;
+        uiState.profileModalOpen = true;
+        render();
+        return;
+      }
+
+      if (btn.id === 'close-profile-modal' || btn.id === 'cancel-profile-modal') {
+        uiState.profileModalOpen = false;
+        render();
+        return;
+      }
+
+      if (btn.dataset.insertToken || btn.dataset.quickMention) {
+        const token = btn.dataset.insertToken || btn.dataset.quickMention;
+        state.activeNav = 'feed';
+        uiState.composerText = (uiState.composerText ? uiState.composerText.replace(/\s*$/, ' ') : '') + token;
+        saveState();
+        render();
+        const ta = document.getElementById('composer-textarea');
+        if (ta) {
+          ta.focus();
+          ta.setSelectionRange(ta.value.length, ta.value.length);
+        }
+        return;
+      }
+
+      if (btn.id === 'reset-demo-btn') {
+        resetDemoData();
+      }
+    });
+
+    // Escape key closes open modals
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        let changed = false;
+        if (state.activeThreadPostId) {
+          state.activeThreadPostId = null;
+          saveState();
+          changed = true;
+        }
+        if (uiState.profileModalOpen) {
+          uiState.profileModalOpen = false;
+          changed = true;
+        }
+        if (changed) render();
+      }
+    });
+
+    // Initial Boot
+    render();
+  </script>
+</body>
+</html>
